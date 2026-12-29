@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ghost Runner: Mock Up 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js untuk 3D -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js untuk efek suara -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #090612;
+            font-family: 'Poppins', sans-serif;
+            user-select: none;
+            touch-action: none;
+        }
+        .font-horror {
+            font-family: 'Creepster', cursive;
+            letter-spacing: 2px;
+        }
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+        .ui-layer {
+            position: relative;
+            z-index: 10;
+            pointer-events: none;
+        }
+        .pointer-auto {
+            pointer-events: auto;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            10%, 30%, 50%, 70%, 90% { transform: translateX(-8px); }
+            20%, 40%, 60%, 80% { transform: translateX(8px); }
+        }
+        .shake-screen {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+        .vignette {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            box-shadow: 0 0 140px rgba(0,0,0,0.9) inset;
+            pointer-events: none;
+            z-index: 5;
+        }
+        #damage-flash {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(220, 38, 38, 0.45);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 8;
+            transition: opacity 0.15s ease-out;
+        }
+        .btn-ghost {
+            transition: all 0.25s ease;
+            box-shadow: 0 0 15px rgba(139, 92, 246, 0.3);
+        }
+        .btn-ghost:hover {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 0 25px rgba(167, 139, 250, 0.7);
+        }
+    </style>
+</head>
+<body class="text-gray-100">
+
+    <!-- Canvas 3D -->
+    <div id="canvas-container"></div>
+    <div class="vignette"></div>
+    <div id="damage-flash"></div>
+
+    <!-- HUD Atas -->
+    <div id="hud" class="ui-layer fixed top-0 left-0 w-full p-4 md:p-6 flex justify-between items-start hidden">
+        <div class="flex flex-col gap-2 bg-gray-900/80 backdrop-blur-md p-3 md:p-4 rounded-2xl border border-purple-500/40 pointer-auto shadow-lg">
+            <div class="flex items-center gap-2">
+                <span class="text-xs md:text-sm text-purple-300 font-semibold uppercase tracking-wider">Nyawa:</span>
+                <div id="lives-container" class="flex gap-1 text-xl md:text-2xl"></div>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="text-xs md:text-sm text-emerald-300 font-semibold uppercase tracking-wider">Nilai:</span>
+                <span id="score-display" class="text-xl md:text-2xl font-bold text-emerald-400">0</span>
+                <span class="text-xs text-gray-400">/ 100</span>
+            </div>
+        </div>
+
+        <div class="bg-gray-900/80 backdrop-blur-md p-3 md:p-4 rounded-2xl border border-purple-500/40 pointer-auto shadow-lg text-right">
+            <div class="text-xs md:text-sm text-purple-300 font-semibold uppercase tracking-wider mb-1">Gerbang Kuis</div>
+            <div id="progress-display" class="text-lg md:text-xl font-bold text-amber-400">0 / 5</div>
+            <div class="text-[10px] md:text-xs text-gray-400 mt-1">Berlari & Hindari Rintangan!</div>
+        </div>
+    </div>
+
+    <!-- Kontrol Sentuh / Mobile (Muncul saat berlari) -->
+    <div id="mobile-controls" class="ui-layer fixed bottom-6 left-1/2 -translate-x-1/2 flex gap-4 hidden">
+        <button id="btn-left" class="pointer-auto w-16 h-16 rounded-full bg-purple-900/70 border-2 border-purple-400/60 text-2xl flex items-center justify-center active:scale-90 transition shadow-lg">⬅️</button>
+        <button id="btn-jump" class="pointer-auto w-16 h-16 rounded-full bg-amber-900/70 border-2 border-amber-400/60 text-2xl flex items-center justify-center active:scale-90 transition shadow-lg">⬆️</button>
+        <button id="btn-right" class="pointer-auto w-16 h-16 rounded-full bg-purple-900/70 border-2 border-purple-400/60 text-2xl flex items-center justify-center active:scale-90 transition shadow-lg">➡️</button>
+    </div>
+
+    <!-- Layar Mulai -->
+    <div id="start-screen" class="ui-layer fixed inset-0 flex flex-col items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]">
+        <div class="pointer-auto max-w-lg w-full bg-gray-900/92 border-2 border-purple-500/60 rounded-3xl p-6 md:p-8 text-center shadow-[0_0_50px_rgba(107,33,168,0.5)]">
+            <div class="text-5xl mb-2">🏃‍♂️👻</div>
+            <h1 class="font-horror text-4xl md:text-6xl text-purple-400 drop-shadow-[0_2px_10px_rgba(192,132,252,0.8)] mb-2">
+                GHOST RUNNER: MOCK UP
+            </h1>
+            <h2 class="text-sm md:text-base font-semibold text-amber-400 uppercase tracking-widest mb-4">
+                Edisi Rumah Hantu • Seni Budaya Kelas 8
+            </h2>
+            <p class="text-gray-300 text-sm md:text-base mb-6 leading-relaxed">
+                Berlarilah menembus lorong Rumah Hantu ala <i>Subway Surfers</i>! Gunakan tombol <b>Arah Kiri/Kanan/Atas</b> (atau geser layar) untuk menghindari rintangan. Capai <b>5 Gerbang Kuis Mock Up</b> dan jawab dengan benar untuk meraih <b>Nilai 100</b>!
+            </p>
+            <div class="flex flex-wrap justify-center gap-2 text-xs text-gray-300 mb-6">
+                <span class="bg-gray-800 px-3 py-1 rounded-full border border-gray-700">🎯 5 Soal (+20 Poin)</span>
+                <span class="bg-gray-800 px-3 py-1 rounded-full border border-gray-700">❤️ 3 Nyawa</span>
+                <span class="bg-gray-800 px-3 py-1 rounded-full border border-gray-700">⬅️➡️⬆️ Kontrol Lari</span>
+            </div>
+            <button id="start-btn" class="btn-ghost w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-purple-700 via-violet-600 to-indigo-700 text-white font-bold text-lg tracking-wide border border-purple-400/50 cursor-pointer">
+                MULAI BERLARI
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal Pertanyaan Kuis (Muncul saat menabrak Gerbang Kuis) -->
+    <div id="question-modal" class="ui-layer fixed inset-0 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm hidden">
+        <div class="pointer-auto max-w-2xl w-full bg-gray-900/95 border-2 border-purple-500/80 rounded-3xl p-5 md:p-7 shadow-[0_0_50px_rgba(147,51,234,0.6)]">
+            <div class="flex justify-between items-center mb-3 pb-2 border-b border-gray-700">
+                <span id="question-number" class="text-xs md:text-sm font-bold text-purple-400 uppercase tracking-wider">
+                    Gerbang Kuis 1 dari 5
+                </span>
+                <span class="text-xs bg-amber-900/60 text-amber-300 px-3 py-1 rounded-full border border-amber-500/40">
+                    ⏸️ Lari Dijeda
+                </span>
+            </div>
+
+            <h3 id="question-text" class="text-base md:text-lg font-semibold text-white mb-4 leading-snug">
+                Memuat pertanyaan...
+            </h3>
+
+            <div id="options-container" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+
+            <div id="feedback-msg" class="mt-4 text-center text-sm font-semibold min-h-[24px]"></div>
+        </div>
+    </div>
+
+    <!-- Layar Akhir -->
+    <div id="end-screen" class="ui-layer fixed inset-0 flex flex-col items-center justify-center p-4 bg-black/70 backdrop-blur-sm hidden">
+        <div class="pointer-auto max-w-md w-full bg-gray-900/95 border-2 border-purple-500/70 rounded-3xl p-6 md:p-8 text-center shadow-[0_0_50px_rgba(139,92,246,0.5)]">
+            <div id="end-icon" class="text-6xl mb-3">🏆</div>
+            <h2 id="end-title" class="font-horror text-4xl md:text-5xl text-emerald-400 mb-2">
+                SELAMAT!
+            </h2>
+            <p id="end-subtitle" class="text-gray-300 text-sm md:text-base mb-5">
+                Kamu berhasil keluar dari lorong Rumah Hantu!
+            </p>
+            <div class="bg-gray-800/80 rounded-2xl p-4 mb-6 border border-gray-700">
+                <div class="text-xs text-gray-400 uppercase tracking-wider mb-1">Nilai Akhir Kamu</div>
+                <div id="final-score" class="text-5xl font-bold text-amber-400">100</div>
+                <div id="final-stats" class="text-xs text-gray-400 mt-2">5/5 Gerbang Kuis Dilewati</div>
+            </div>
+            <button id="restart-btn" class="btn-ghost w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-lg border border-emerald-400/50 cursor-pointer">
+                MAIN LAGI
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ==========================================
+         * 1. DATA PERTANYAAN (MATERI MOCK UP KELAS 8)
+         * ==========================================
+         */
+        const quizData = [
+            {
+                question: "Apa yang dimaksud dengan 'Mock Up' dalam pelajaran Seni Budaya / Desain?",
+                options: [
+                    "Model tiruan atau prototipe 3D skala tertentu untuk memvisualisasikan desain sebelum diproduksi massal",
+                    "Gambar sketsa kasar menggunakan pensil di atas kertas tanpa ukuran",
+                    "Proses mewarnai lukisan pemandangan menggunakan cat air di kanvas",
+                    "Daftar harga bahan baku untuk membuat sebuah kerajinan tangan"
+                ],
+                correct: 0
+            },
+            {
+                question: "Manakah di bawah ini yang merupakan fungsi utama dari pembuatan mock up?",
+                options: [
+                    "Sebagai hiasan dinding ruang tamu agar terlihat mewah",
+                    "Untuk mengevaluasi bentuk, proporsi, dan estetika desain secara nyata sebelum produksi",
+                    "Untuk menggantikan fungsi produk asli secara permanen",
+                    "Untuk mempersulit proses persetujuan dari klien atau guru"
+                ],
+                correct: 1
+            },
+            {
+                question: "Bahan manakah yang PALING umum dan mudah digunakan untuk membuat mock up kemasan produk sederhana?",
+                options: [
+                    "Besi cor dan baja tahan karat",
+                    "Batu marmer dan granit",
+                    "Kertas karton tebal, dupleks, atau styrofoam",
+                    "Kaca patri anti peluru"
+                ],
+                correct: 2
+            },
+            {
+                question: "Dalam proses perancangan produk, pada tahap manakah mock up biasanya dibuat?",
+                options: [
+                    "Setelah produk selesai dijual di pasaran",
+                    "Sebelum membuat konsep dan ide sama sekali",
+                    "Setelah sketsa/desain awal dibuat dan sebelum tahap produksi massal",
+                    "Saat produk sudah mengalami kerusakan"
+                ],
+                correct: 2
+            },
+            {
+                question: "Manakah yang termasuk contoh penerapan mock up dalam kehidupan sehari-hari?",
+                options: [
+                    "Maket miniatur gedung perumahan atau desain kemasan kotak susu 3D",
+                    "Resep masakan tradisional yang ditulis di buku catatan",
+                    "Rekaman lagu daerah dalam format MP3",
+                    "Daftar hadir siswa di ruang kelas"
+                ],
+                correct: 0
+            }
+        ];
+
+        /**
+         * ==========================================
+         * 2. VARIABEL STATUS GAME
+         * ==========================================
+         */
+        let gameState = 'START'; // START, RUNNING, QUIZ, END
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let lives = 3;
+        let isAnswering = false;
+
+        // Variabel Runner
+        const LANES = [-2.5, 0, 2.5];
+        let currentLane = 1; // Tengah
+        let targetX = LANES[currentLane];
+        let isJumping = false;
+        let jumpVelocity = 0;
+        const GRAVITY = -0.025;
+        const JUMP_POWER = 0.42;
+        let runSpeed = 0.32;
+        let distanceSinceLastQuiz = 0;
+        const QUIZ_INTERVAL = 55; // Jarak lari sebelum gerbang kuis muncul
+
+        // DOM Elements
+        const startScreen = document.getElementById('start-screen');
+        const hud = document.getElementById('hud');
+        const mobileControls = document.getElementById('mobile-controls');
+        const questionModal = document.getElementById('question-modal');
+        const endScreen = document.getElementById('end-screen');
+        const livesContainer = document.getElementById('lives-container');
+        const scoreDisplay = document.getElementById('score-display');
+        const progressDisplay = document.getElementById('progress-display');
+        const questionNumber = document.getElementById('question-number');
+        const questionText = document.getElementById('question-text');
+        const optionsContainer = document.getElementById('options-container');
+        const feedbackMsg = document.getElementById('feedback-msg');
+        const damageFlash = document.getElementById('damage-flash');
+
+        /**
+         * ==========================================
+         * 3. AUDIO (TONE.JS)
+         * ==========================================
+         */
+        let synth, errorSynth, jumpSynth, ghostSynth;
+        function initAudio() {
+            if (Tone.context.state !== 'running') Tone.start();
+            synth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.02, decay: 0.3, sustain: 0.1, release: 0.6 }
+            }).toDestination();
+            errorSynth = new Tone.MembraneSynth().toDestination();
+            jumpSynth = new Tone.Synth({
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.01, decay: 0.15, sustain: 0, release: 0.1 }
+            }).toDestination();
+            ghostSynth = new Tone.Synth({
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.4, decay: 0.5, sustain: 0.5, release: 1.2 }
+            }).toDestination();
+        }
+        function playCorrectSound() { if (synth) synth.triggerAttackRelease(["C5", "E5", "G5"], "8n"); }
+        function playWrongSound() { if (errorSynth) errorSynth.triggerAttackRelease("C2", "4n"); }
+        function playJumpSound() {
+            if (jumpSynth) {
+                jumpSynth.triggerAttackRelease("C4", "16n");
+                jumpSynth.frequency.rampTo("G4", 0.1);
+            }
+        }
+        function playWinSound() {
+            if (!synth) return;
+            const now = Tone.now();
+            synth.triggerAttackRelease("C5", "8n", now);
+            synth.triggerAttackRelease("E5", "8n", now + 0.15);
+            synth.triggerAttackRelease("G5", "8n", now + 0.3);
+            synth.triggerAttackRelease("C6", "2n", now + 0.45);
+        }
+        function playGameOverSound() {
+            if (ghostSynth) {
+                ghostSynth.triggerAttackRelease("E4", "2n");
+                ghostSynth.frequency.rampTo("C3", 1.2);
+            }
+        }
+
+        /**
+         * ==========================================
+         * 4. SCENE 3D THREE.JS (LORONG RUMAH HANTU)
+         * ==========================================
+         */
+        let scene, camera, renderer;
+        let playerGroup, leftLeg, rightLeg, leftArm, rightArm;
+        let obstacles = [];
+        let quizGate = null;
+        let trackTiles = [];
+        let pillars = [];
+        let ghosts = [];
+        let pointLight;
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0b0714);
+            scene.fog = new THREE.FogExp2(0x0b0714, 0.032);
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 200);
+            camera.position.set(0, 4.2, 7.5);
+            camera.lookAt(0, 1.5, -5);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // Cahaya Rumah Hantu
+            const ambient = new THREE.AmbientLight(0x4c3a6e, 0.9);
+            scene.add(ambient);
+
+            pointLight = new THREE.PointLight(0xff9900, 2.5, 30);
+            pointLight.position.set(0, 5, 2);
+            scene.add(pointLight);
+
+            const moonLight = new THREE.DirectionalLight(0xa855f7, 1.1);
+            moonLight.position.set(-5, 12, -10);
+            scene.add(moonLight);
+
+            // Buat Karakter Pelari
+            createPlayer();
+
+            // Buat Lintasan Lorong & Pilar Berulang
+            createTrackEnvironment();
+
+            // Buat Hantu Melayang di Sisi Lorong
+            createGhosts();
+
+            window.addEventListener('resize', onWindowResize);
+            setupControls();
+        }
+
+        function createPlayer() {
+            playerGroup = new THREE.Group();
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a });
+            const shirtMat = new THREE.MeshStandardMaterial({ color: 0x7c3aed });
+            const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+
+            // Badan
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.4), shirtMat);
+            torso.position.y = 1.25;
+            playerGroup.add(torso);
+
+            // Kepala
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), skinMat);
+            head.position.y = 2.05;
+            playerGroup.add(head);
+
+            // Lengan
+            const armGeo = new THREE.BoxGeometry(0.22, 0.75, 0.22);
+            leftArm = new THREE.Mesh(armGeo, skinMat);
+            leftArm.position.set(-0.5, 1.25, 0);
+            rightArm = new THREE.Mesh(armGeo, skinMat);
+            rightArm.position.set(0.5, 1.25, 0);
+            playerGroup.add(leftArm, rightArm);
+
+            // Kaki
+            const legGeo = new THREE.BoxGeometry(0.28, 0.85, 0.28);
+            leftLeg = new THREE.Mesh(legGeo, pantsMat);
+            leftLeg.position.set(-0.2, 0.45, 0);
+            rightLeg = new THREE.Mesh(legGeo, pantsMat);
+            rightLeg.position.set(0.2, 0.45, 0);
+            playerGroup.add(leftLeg, rightLeg);
+
+            playerGroup.position.set(0, 0, 0);
+            scene.add(playerGroup);
+        }
+
+        function createTrackEnvironment() {
+            const tileGeo = new THREE.PlaneGeometry(10, 12);
+            const tileMat = new THREE.MeshStandardMaterial({ color: 0x1a1423, roughness: 0.9 });
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0x6b21a8, transparent: true, opacity: 0.6 });
+            const pillarGeo = new THREE.BoxGeometry(0.9, 10, 0.9);
+            const pillarMat = new THREE.MeshStandardMaterial({ color: 0x120c1c });
+
+            for (let i = 0; i < 12; i++) {
+                const zPos = 10 - i * 12;
+                const tileGroup = new THREE.Group();
+                
+                const floor = new THREE.Mesh(tileGeo, tileMat);
+                floor.rotation.x = -Math.PI / 2;
+                tileGroup.add(floor);
+
+                // Garis pembatas jalur Subway
+                const lineL = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 12), lineMat);
+                lineL.rotation.x = -Math.PI / 2;
+                lineL.position.set(-1.25, 0.02, 0);
+                const lineR = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 12), lineMat);
+                lineR.rotation.x = -Math.PI / 2;
+                lineR.position.set(1.25, 0.02, 0);
+                tileGroup.add(lineL, lineR);
+
+                // Pilar kiri & kanan lorong rumah hantu
+                const pL = new THREE.Mesh(pillarGeo, pillarMat);
+                pL.position.set(-5.2, 5, 0);
+                const pR = new THREE.Mesh(pillarGeo, pillarMat);
+                pR.position.set(5.2, 5, 0);
+                tileGroup.add(pL, pR);
+
+                tileGroup.position.z = zPos;
+                scene.add(tileGroup);
+                trackTiles.push(tileGroup);
+            }
+        }
+
+        function createGhosts() {
+            const ghostMat = new THREE.MeshStandardMaterial({
+                color: 0xd8b4fe, transparent: true, opacity: 0.55,
+                emissive: 0x7e22ce, emissiveIntensity: 0.5
+            });
+            for (let i = 0; i < 6; i++) {
+                const g = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 12), ghostMat);
+                g.scale.set(1, 1.4, 1);
+                g.position.set((i % 2 === 0 ? -1 : 1) * (4.5 + Math.random() * 2), 3 + Math.random() * 3, -10 - i * 15);
+                g.userData = { speed: 1.5 + Math.random(), offset: Math.random() * Math.PI * 2, baseY: g.position.y };
+                scene.add(g);
+                ghosts.push(g);
+            }
+        }
+
+        function spawnObstacle() {
+            const laneIndex = Math.floor(Math.random() * 3);
+            const geo = new THREE.BoxGeometry(1.7, 1.4, 1.4);
+            const mat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, emissive: 0x450a0a, roughness: 0.6 });
+            const obs = new THREE.Mesh(geo, mat);
+            obs.position.set(LANES[laneIndex], 0.7, -85);
+            obs.userData = { lane: laneIndex, hit: false };
+            scene.add(obs);
+            obstacles.push(obs);
+        }
+
+        function spawnQuizGate() {
+            if (quizGate) scene.remove(quizGate);
+            const group = new THREE.Group();
+            const postGeo = new THREE.BoxGeometry(0.4, 5, 0.4);
+            const postMat = new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0x6b21a8, emissiveIntensity: 0.8 });
+            const leftPost = new THREE.Mesh(postGeo, postMat);
+            leftPost.position.set(-4.2, 2.5, 0);
+            const rightPost = new THREE.Mesh(postGeo, postMat);
+            rightPost.position.set(4.2, 2.5, 0);
+            const topBar = new THREE.Mesh(new THREE.BoxGeometry(9, 0.8, 0.6), postMat);
+            topBar.position.set(0, 5, 0);
+
+            // Tirai energi ungu tembus pandang
+            const portal = new THREE.Mesh(
+                new THREE.PlaneGeometry(8, 4.6),
+                new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.3, side: THREE.DoubleSide })
+            );
+            portal.position.set(0, 2.3, 0);
+
+            group.add(leftPost, rightPost, topBar, portal);
+            group.position.set(0, 0, -90);
+            scene.add(group);
+            quizGate = group;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        /**
+         * ==========================================
+         * 5. KONTROL KEYBOARD & SENTUH (SWIPE)
+         * ==========================================
+         */
+        function moveLeft() {
+            if (gameState !== 'RUNNING') return;
+            if (currentLane > 0) {
+                currentLane--;
+                targetX = LANES[currentLane];
+            }
+        }
+        function moveRight() {
+            if (gameState !== 'RUNNING') return;
+            if (currentLane < 2) {
+                currentLane++;
+                targetX = LANES[currentLane];
+            }
+        }
+        function jump() {
+            if (gameState !== 'RUNNING' || isJumping) return;
+            isJumping = true;
+            jumpVelocity = JUMP_POWER;
+            playJumpSound();
+        }
+
+        function setupControls() {
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveLeft();
+                if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveRight();
+                if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') jump();
+            });
+
+            document.getElementById('btn-left').addEventListener('click', moveLeft);
+            document.getElementById('btn-right').addEventListener('click', moveRight);
+            document.getElementById('btn-jump').addEventListener('click', jump);
+
+            // Swipe Gesture untuk Mobile
+            let touchStartX = 0, touchStartY = 0;
+            window.addEventListener('touchstart', (e) => {
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }, { passive: true });
+            window.addEventListener('touchend', (e) => {
+                if (gameState !== 'RUNNING') return;
+                const dx = e.changedTouches[0].clientX - touchStartX;
+                const dy = e.changedTouches[0].clientY - touchStartY;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    if (dx > 30) moveRight();
+                    else if (dx < -30) moveLeft();
+                } else {
+                    if (dy < -30) jump();
+                }
+            }, { passive: true });
+        }
+
+        /**
+         * ==========================================
+         * 6. LOOP ANIMASI & DETEKSI TABRAKAN
+         * ==========================================
+         */
+        const clock = new THREE.Clock();
+        let spawnTimer = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const elapsed = clock.getElapsedTime();
+
+            // Kedipan obor rumah hantu
+            if (pointLight) {
+                pointLight.intensity = 2.3 + Math.sin(elapsed * 10) * 0.25;
+            }
+
+            // Animasi hantu melayang
+            ghosts.forEach(g => {
+                g.position.y = g.userData.baseY + Math.sin(elapsed * g.userData.speed + g.userData.offset) * 0.6;
+            });
+
+            if (gameState === 'RUNNING') {
+                // Pergerakan mulus antar jalur
+                playerGroup.position.x = THREE.MathUtils.lerp(playerGroup.position.x, targetX, 0.18);
+
+                // Fisika Lompat
+                if (isJumping) {
+                    playerGroup.position.y += jumpVelocity;
+                    jumpVelocity += GRAVITY;
+                    if (playerGroup.position.y <= 0) {
+                        playerGroup.position.y = 0;
+                        isJumping = false;
+                        jumpVelocity = 0;
+                    }
+                }
+
+                // Animasi Kaki & Tangan Berlari
+                const runCycle = elapsed * 14;
+                if (!isJumping) {
+                    leftLeg.rotation.x = Math.sin(runCycle) * 0.8;
+                    rightLeg.rotation.x = -Math.sin(runCycle) * 0.8;
+                    leftArm.rotation.x = -Math.sin(runCycle) * 0.8;
+                    rightArm.rotation.x = Math.sin(runCycle) * 0.8;
+                } else {
+                    leftLeg.rotation.x = 0.5;
+                    rightLeg.rotation.x = -0.5;
+                }
+
+                // Gerakkan lantai & pilar lorong ke arah pemain
+                trackTiles.forEach(tile => {
+                    tile.position.z += runSpeed;
+                    if (tile.position.z > 18) tile.position.z -= 12 * 12;
+                });
+
+                // Gerakkan rintangan
+                distanceSinceLastQuiz += runSpeed;
+                spawnTimer += runSpeed;
+                if (spawnTimer > 14 && !quizGate && distanceSinceLastQuiz < QUIZ_INTERVAL - 15) {
+                    spawnObstacle();
+                    spawnTimer = 0;
+                }
+
+                for (let i = obstacles.length - 1; i >= 0; i--) {
+                    const obs = obstacles[i];
+                    obs.position.z += runSpeed;
+
+                    // Cek tabrakan dengan rintangan
+                    if (!obs.userData.hit && Math.abs(obs.position.z - playerGroup.position.z) < 0.9) {
+                        if (Math.abs(obs.position.x - playerGroup.position.x) < 1.0 && playerGroup.position.y < 1.1) {
+                            obs.userData.hit = true;
+                            handleDamage();
+                        }
+                    }
+
+                    if (obs.position.z > 10) {
+                        scene.remove(obs);
+                        obstacles.splice(i, 1);
+                    }
+                }
+
+                // Munculkan Gerbang Kuis setelah berlari sejauh QUIZ_INTERVAL
+                if (distanceSinceLastQuiz >= QUIZ_INTERVAL && !quizGate && currentQuestionIndex < quizData.length) {
+                    spawnQuizGate();
+                }
+
+                if (quizGate) {
+                    quizGate.position.z += runSpeed;
+                    if (quizGate.position.z >= 0) {
+                        scene.remove(quizGate);
+                        quizGate = null;
+                        distanceSinceLastQuiz = 0;
+                        openQuiz();
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function handleDamage() {
+            playWrongSound();
+            lives--;
+            updateHUD();
+            document.body.classList.add('shake-screen');
+            damageFlash.style.opacity = '1';
+            setTimeout(() => {
+                document.body.classList.remove('shake-screen');
+                damageFlash.style.opacity = '0';
+            }, 400);
+
+            if (lives <= 0) {
+                endGame(false);
+            }
+        }
+
+        /**
+         * ==========================================
+         * 7. LOGIKA KUIS & UI
+         * ==========================================
+         */
+        function updateHUD() {
+            scoreDisplay.textContent = score;
+            progressDisplay.textContent = `${currentQuestionIndex} / ${quizData.length}`;
+            livesContainer.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const heart = document.createElement('span');
+                heart.textContent = i < lives ? '❤️' : '🖤';
+                livesContainer.appendChild(heart);
+            }
+        }
+
+        function openQuiz() {
+            gameState = 'QUIZ';
+            isAnswering = false;
+            feedbackMsg.textContent = '';
+            mobileControls.classList.add('hidden');
+            questionModal.classList.remove('hidden');
+
+            const current = quizData[currentQuestionIndex];
+            questionNumber.textContent = `Gerbang Kuis ${currentQuestionIndex + 1} dari ${quizData.length}`;
+            questionText.textContent = current.question;
+
+            optionsContainer.innerHTML = '';
+            const letters = ['A', 'B', 'C', 'D'];
+            current.options.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.className = 'w-full text-left p-3 md:p-3.5 rounded-xl bg-gray-800 hover:bg-purple-800/80 border border-gray-600 hover:border-purple-400 text-xs md:text-sm text-gray-100 transition-all flex items-start gap-2.5 cursor-pointer';
+                btn.innerHTML = `
+                    <span class="font-bold text-purple-400 bg-purple-950 px-2 py-0.5 rounded-md border border-purple-500/40 shrink-0">${letters[idx]}</span>
+                    <span class="leading-snug">${opt}</span>
+                `;
+                btn.addEventListener('click', () => checkAnswer(idx, btn));
+                optionsContainer.appendChild(btn);
+            });
+        }
+
+        function checkAnswer(selectedIndex, btnElement) {
+            if (isAnswering) return;
+            isAnswering = true;
+            const current = quizData[currentQuestionIndex];
+
+            if (selectedIndex === current.correct) {
+                playCorrectSound();
+                score += 20;
+                btnElement.classList.add('bg-emerald-700', 'border-emerald-400', 'text-white');
+                feedbackMsg.innerHTML = '<span class="text-emerald-400">✨ Benar! (+20 Poin) Lanjut berlari!</span>';
+                currentQuestionIndex++;
+                updateHUD();
+
+                setTimeout(() => {
+                    questionModal.classList.add('hidden');
+                    if (currentQuestionIndex >= quizData.length) {
+                        endGame(true);
+                    } else {
+                        gameState = 'RUNNING';
+                        mobileControls.classList.remove('hidden');
+                    }
+                }, 1200);
+            } else {
+                handleDamage();
+                btnElement.classList.add('bg-red-800', 'border-red-500', 'text-white');
+                feedbackMsg.innerHTML = '<span class="text-red-400">💀 Salah! 1 Nyawa hilang!</span>';
+
+                if (lives > 0) {
+                    setTimeout(() => {
+                        isAnswering = false;
+                        btnElement.classList.add('opacity-40', 'pointer-events-none');
+                        feedbackMsg.innerHTML = '<span class="text-amber-300">Pilih jawaban lain yang benar!</span>';
+                    }, 1000);
+                }
+            }
+        }
+
+        function startGame() {
+            initAudio();
+            gameState = 'RUNNING';
+            currentQuestionIndex = 0;
+            score = 0;
+            lives = 3;
+            currentLane = 1;
+            targetX = LANES[1];
+            playerGroup.position.set(0, 0, 0);
+            distanceSinceLastQuiz = 0;
+            spawnTimer = 0;
+
+            obstacles.forEach(o => scene.remove(o));
+            obstacles = [];
+            if (quizGate) { scene.remove(quizGate); quizGate = null; }
+
+            updateHUD();
+            startScreen.classList.add('hidden');
+            endScreen.classList.add('hidden');
+            hud.classList.remove('hidden');
+            mobileControls.classList.remove('hidden');
+        }
+
+        function endGame(isWin) {
+            gameState = 'END';
+            questionModal.classList.add('hidden');
+            mobileControls.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+
+            document.getElementById('final-score').textContent = score;
+            document.getElementById('final-stats').textContent = `${currentQuestionIndex} / ${quizData.length} Gerbang Kuis Dilewati`;
+
+            const endIcon = document.getElementById('end-icon');
+            const endTitle = document.getElementById('end-title');
+            const endSubtitle = document.getElementById('end-subtitle');
+
+            if (isWin) {
+                playWinSound();
+                endIcon.textContent = '🏆';
+                endTitle.textContent = 'KAMU MENANG!';
+                endTitle.className = 'font-horror text-4xl md:text-5xl text-emerald-400 mb-2';
+                endSubtitle.textContent = 'Luar biasa! Kamu berhasil melewati 5 Gerbang Kuis Mock Up dan meraih nilai sempurna!';
+            } else {
+                playGameOverSound();
+                endIcon.textContent = '👻';
+                endTitle.textContent = 'GAME OVER';
+                endTitle.className = 'font-horror text-4xl md:text-5xl text-red-500 mb-2';
+                endSubtitle.textContent = 'Nyawamu habis di lorong Rumah Hantu! Pelajari kembali materi Mock Up dan coba lagi.';
+            }
+        }
+
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('restart-btn').addEventListener('click', startGame);
+
+        window.onload = function () {
+            init3D();
+            animate();
+        };
+    </script>
+</body>
+</html>
